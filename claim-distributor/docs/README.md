@@ -10,19 +10,27 @@ Build each Merkle tree with OpenZeppelin `StandardMerkleTree` using leaf types `
 keccak256(bytes.concat(keccak256(abi.encode(index, account, amount))))
 ```
 
-The proof binds the allocation to `account`, while `distributionId` selects the root and claimed bitmap. The off-chain publisher must check that indices and accounts are unique within a distribution and that the allocations fit its funding. The contract does not store a full allocation list or impose a claim deadline.
+The proof binds the allocation to `account`. The contract tracks claims by `(distributionId, index)`. If a root contains two valid indices for one account, each can be claimed once. The contract stores no allocation list and imposes no claim deadline.
+
+## Combining entries for one account
+
+The publisher rejects a distribution if an entry reference appears more than once. Before building the tree, the publisher groups entries by normalized wallet address, sums their amounts in token base units and keeps each reference and amount off chain for reconciliation. Each address receives one index, starting at zero in ascending order of lowercase addresses. The sum of all leaves must equal the funding amount.
+
+For example, two entries of 40 and 60 units for one address in the same distribution produce one leaf worth 100 units and one proof. Entries in separate distributions remain independent.
+
+## Claiming
 
 - `claim` lets the proven account send its allocation to any nonzero recipient other than the distributor itself.
 - `claimFor` lets anyone submit a proof, but sends tokens only to the proven account.
 - `claimBatch` and `claimForBatch` consume several proofs atomically and transfer the total once.
 
-The admin has three distinct emergency actions:
+## Emergency actions
 
 - `cancelDistribution(distributionId, recipient)` permanently cancels one distribution and sends its unclaimed `remainingAmount` to the recipient. Its root, claimed bitmap, and count remain recorded, and its ID cannot be reused. Other distributions and new publications stay available. Cancellation remains available after a global stop.
 - `emergencyStop()` permanently stops all creation and claims without transferring tokens. It can take effect even if the token currently rejects outgoing transfers.
 - `emergencyWithdraw(recipient)` permanently stops all creation and claims **and transfers the distributor's entire balance of its bound token** to the recipient. The admin can call it again after the stop to collect bound tokens sent to the contract later.
 
-`renounceAdmin` permanently removes these emergency powers. After a global stop, it requires the bound-token balance to be zero; while active, it can still be called with funded batches, potentially leaving future unclaimable balances or mistaken transfers unrecoverable. Use separate publisher and admin signers so root publication and emergency actions remain independent. These admin powers can extinguish users' unclaimed allocations; disclose the policy to users and use appropriate admin controls before production.
+The admin address is fixed at deployment and cannot be changed or renounced. Use separate publisher and admin signers. Because the admin can withdraw unclaimed funds, disclose the withdrawal policy to users.
 
 If the bound token has additional compliance requirements, the distributor and each payout recipient must satisfy its transfer rules; token-level pauses and blacklists also apply.
 
@@ -32,9 +40,11 @@ Because `claimFor` and `claimForBatch` are permissionless, anyone with a valid p
 
 ## Public resources
 
-- [Production source](../contracts/ClaimDistributor.sol)
+- [Contract source](../contracts/ClaimDistributor.sol)
 - Third-party audit report: pending publication
 - [Unit tests](../test/ClaimDistributor.t.sol)
 - [中文说明](README.zh-CN.md)
 
-The contract is deployed directly and has no proxy or upgrade entry point. Third-party audit reports will be published in `audits/` when available.
+The contract is deployed directly and has no proxy or upgrade entry point. Source changes do not affect existing deployments.
+
+Third-party audit reports will be published in `audits/` when available.

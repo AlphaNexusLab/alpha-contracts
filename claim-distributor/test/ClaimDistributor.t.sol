@@ -755,53 +755,22 @@ contract ClaimDistributorTest is Test {
         assertEq(token.balanceOf(address(distributor)), 0);
     }
 
-    function testRenounceAfterGlobalStopRequiresNoOutstandingBalance() public {
+    function testAdminCannotBeRemovedBeforeOrAfterWithdrawal() public {
         vm.prank(publisher);
         distributor.createDistribution(DISTRIBUTION_A, _leaf(0, alice, 50 ether), 50 ether);
-        token.mint(address(distributor), 7 ether);
 
+        bytes memory legacyCall = abi.encodeWithSignature("renounceAdmin()");
         vm.startPrank(admin);
-        distributor.emergencyStop();
-        vm.expectRevert(ClaimDistributor.OutstandingBalance.selector);
-        distributor.renounceAdmin();
+        (bool active,) = address(distributor).call(legacyCall);
+        assertFalse(active);
+        assertEq(distributor.admin(), admin);
 
         distributor.emergencyWithdraw(recipient);
-        distributor.renounceAdmin();
+        (bool stopped,) = address(distributor).call(legacyCall);
         vm.stopPrank();
-
-        assertEq(distributor.admin(), address(0));
-        assertEq(token.balanceOf(address(distributor)), 0);
-        assertEq(token.balanceOf(recipient), 57 ether);
-    }
-
-    function testRenounceAdminRemovesEmergencyAuthority() public {
-        vm.prank(publisher);
-        distributor.createDistribution(DISTRIBUTION_A, _leaf(0, alice, 50 ether), 50 ether);
-
-        vm.prank(outsider);
-        vm.expectRevert(ClaimDistributor.OnlyAdmin.selector);
-        distributor.renounceAdmin();
-
-        vm.prank(admin);
-        distributor.renounceAdmin();
-        assertEq(distributor.admin(), address(0));
-        assertFalse(distributor.emergencyStopped());
-
-        vm.prank(alice);
-        distributor.claim(DISTRIBUTION_A, 0, alice, 50 ether, new bytes32[](0));
-        assertEq(token.balanceOf(alice), 50 ether);
-
-        vm.prank(admin);
-        vm.expectRevert(ClaimDistributor.OnlyAdmin.selector);
-        distributor.emergencyWithdraw(recipient);
-
-        vm.prank(admin);
-        vm.expectRevert(ClaimDistributor.OnlyAdmin.selector);
-        distributor.cancelDistribution(DISTRIBUTION_A, recipient);
-
-        vm.prank(admin);
-        vm.expectRevert(ClaimDistributor.OnlyAdmin.selector);
-        distributor.emergencyStop();
+        assertFalse(stopped);
+        assertEq(distributor.admin(), admin);
+        assertTrue(distributor.emergencyStopped());
     }
 
     function testBatchClaimWithCancelledDistributionRevertsAtomically() public {

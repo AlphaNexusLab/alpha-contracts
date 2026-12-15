@@ -43,7 +43,6 @@ contract ClaimDistributor is ReentrancyGuard {
     error EmptyBatch();
     error InsufficientDistributionBalance();
     error NoRemainingBalance();
-    error OutstandingBalance();
     error UnsupportedTokenBehavior();
 
     event DistributionCreated(bytes32 indexed distributionId, bytes32 indexed merkleRoot, uint256 fundingAmount);
@@ -55,7 +54,6 @@ contract ClaimDistributor is ReentrancyGuard {
     event DistributionCancellation(
         bytes32 indexed distributionId, address indexed admin, address indexed recipient, uint256 amount
     );
-    event AdminRenounced(address indexed previousAdmin);
     event Claimed(
         bytes32 indexed distributionId,
         uint256 indexed index,
@@ -173,18 +171,6 @@ contract ClaimDistributor is ReentrancyGuard {
         distribution.remainingAmount = 0;
         token.safeTransfer(recipient, amount);
         emit DistributionCancellation(distributionId, msg.sender, recipient, amount);
-    }
-
-    /// @notice Permanently discard the emergency role without affecting the publisher.
-    function renounceAdmin() external {
-        if (msg.sender != admin) revert OnlyAdmin();
-        if (emergencyStopped && token.balanceOf(address(this)) != 0) {
-            revert OutstandingBalance();
-        }
-
-        address previousAdmin = admin;
-        admin = address(0);
-        emit AdminRenounced(previousAdmin);
     }
 
     /// @notice Claim the caller's allocation to any nonzero recipient.
